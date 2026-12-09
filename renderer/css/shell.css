@@ -281,7 +281,7 @@
   font-size: var(--op-fs-13);
   text-align: left;
   cursor: default;
-  transition: var(--tr-color);
+  transition: var(--tr-color), outline-color var(--op-t-1) var(--op-ease-soft);
 }
 .op-navitem .op-icon { color: var(--op-text-3); transition: color var(--op-t-1) var(--op-ease-soft); }
 .op-navitem:hover { background: var(--op-wash-1); color: var(--op-text); }
@@ -679,7 +679,7 @@
 }
 .op-statusbar__item:hover { color: var(--op-text-2); }
 .op-statusbar__item .op-icon { width: 12px; height: 12px; }
-.op-statusbar__value { color: var(--op-text-2); font-variant-numeric: tabular-nums; }
+.op-statusbar__value { color: var(--op-text-2); font-variant-numeric: tabular-nums; transition: color var(--op-t-1) var(--op-ease-soft); }
 
 /* ── Acrílico (tokens.css) ──────────────────────────────────────────────────
    La receta de las ventanas del escritorio de UmbroSys (31/10/2026), pila

@@ -103,6 +103,16 @@ p, code, pre,
    nadie, sigue el border-radius, y el offset deja el aire del fondo entre el
    control y la luz. Lo que marca el foco a su manera (un campo que se hunde)
    lo apaga con outline: none. */
+/* El anillo existe siempre, transparente, con el mismo grosor y offset: al
+   enfocar y al soltar solo cambia el color, que transiciona. Sin esto el
+   outline pasaba de none a solid de golpe (outline-style no se anima). Con
+   :where() la regla no pesa nada y no le gana a ningún componente; los que
+   declaran su propia transición suman outline-color. */
+:where(a[href], button, input, textarea, select, [tabindex]:not([tabindex='-1'])) {
+  outline: 1.5px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color var(--op-t-1) var(--op-ease-soft);
+}
 :focus { outline: none; }
 :focus-visible {
   outline: 1.5px solid var(--op-ring);

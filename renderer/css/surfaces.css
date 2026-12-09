@@ -227,7 +227,7 @@
   color: inherit;
   cursor: default;
   overflow: hidden;
-  transition: var(--tr-color);
+  transition: var(--tr-color), outline-color var(--op-t-1) var(--op-ease-soft);
 }
 .op-listitem:hover { background: var(--op-wash-1); }
 .op-listitem.is-selected { background: var(--op-wash-2); }
@@ -270,7 +270,10 @@
 .op-tr:hover .op-rowactions { opacity: 1; }
 
 /* ── Tabla ────────────────────────────────────────────────────────────────── */
-.op-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--op-fs-12); }
+/* line-height: normal es el interlineado con el que se diseñó la tabla: sin doctype,
+   Chromium no se la dejaba heredar al body. Con el doctype la heredaba y cada fila
+   crecía 3px (Atlas, dic 2026). */
+.op-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--op-fs-12); line-height: normal; }
 .op-table th {
   position: sticky;
   top: 0;
@@ -296,6 +299,7 @@
   color: var(--op-text-2);
   box-shadow: inset 0 -1px 0 var(--op-line);
   user-select: text;
+  transition: background-color var(--op-t-1) var(--op-ease-soft);
 }
 /* Una fila con tabindex (se abre con Enter) lleva el anillo hacia adentro: la
    fila va de borde a borde de su tabla, y la tabla muchas veces de borde a
@@ -363,7 +367,7 @@
   font-size: var(--op-fs-12);
   font-weight: var(--op-w-medium);
   cursor: default;
-  transition: color var(--op-t-2) var(--op-ease-soft);
+  transition: color var(--op-t-2) var(--op-ease-soft), outline-color var(--op-t-1) var(--op-ease-soft);
 }
 .op-tab:hover { color: var(--op-text-2); }
 .op-tab.is-active { color: var(--op-text); }
