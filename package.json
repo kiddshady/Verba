@@ -4,7 +4,7 @@
   "version": "0.3.1",
   "description": "Transcripción de audios en local con Whisper: cola, texto con tiempos, grupos con su vocabulario y exportación.",
   "main": "main.cjs",
-  "author": "Kidd Shady · Umbrovex Systems <umbrovex@proton.me>",
+  "author": "Kidd Shady · Umbrovex Systems <umbrovexsystems@gmail.com>",
   "license": "MIT",
   "copyright": "Copyright © 2026 Kidd Shady · Umbrovex Systems",
   "homepage": "https://github.com/kiddshady/Verba",
