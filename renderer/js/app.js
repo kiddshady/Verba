@@ -1347,6 +1347,20 @@ async function tellAsides() {
 
 /* ══ Arranque ════════════════════════════════════════════════════════════════ */
 
+/* El splash se va recién cuando ya hay algo pintado debajo: el doble rAF
+   garantiza que el navegador aplicó los estilos de la vista antes del fade.
+   También cuando el arranque FALLA: es opaco y tapaba el error, así que la app
+   parecía colgada en su marca. */
+function retirarSplash() {
+  raf2(() => {
+    const splash = document.getElementById('boot-splash');
+    if (!splash) return;
+    splash.style.opacity = '0';
+    splash.addEventListener('transitionend', () => splash.remove(), { once: true });
+    setTimeout(() => splash.remove(), 600);
+  });
+}
+
 async function boot() {
   Icons.mount(document);
   Tooltip.init();
@@ -1362,6 +1376,7 @@ async function boot() {
   } catch (err) {
     paint(empty({ icon: 'alert', title: 'No se pudo iniciar', text: err.message }));
     console.error(err);
+    retirarSplash();
     return;
   }
 
@@ -1375,14 +1390,7 @@ async function boot() {
   Router.go(pendientes().length || !listas().length ? 'cola' : 'biblioteca');
   tellAsides();
 
-  // El splash se va recién cuando ya hay algo pintado debajo.
-  raf2(() => {
-    const splash = document.getElementById('boot-splash');
-    if (!splash) return;
-    splash.style.opacity = '0';
-    splash.addEventListener('transitionend', () => splash.remove(), { once: true });
-    setTimeout(() => splash.remove(), 600);
-  });
+  retirarSplash();
 }
 
 boot();

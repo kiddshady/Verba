@@ -206,6 +206,28 @@ async function renameWithRetry(tmp, file, intentos = 5) {
   }
 }
 
+/* Borrar va en la misma fila que guardar: un guardado que venía de antes no
+   puede revivir lo borrado. Que no exista ya es estar borrado; tomado por otro
+   proceso (trampa 3) se reintenta; y si no se suelta, el error SUBE. Tragarlo
+   hacía que la app dijera «borrado» y el ítem volviera al reiniciar. */
+function removeFile(file) {
+  const prev = writeQueues.get(file) || Promise.resolve();
+  const next = prev.catch(() => {}).then(async () => {
+    for (let i = 0; ; i++) {
+      try { await fsp.unlink(file); return; } catch (err) {
+        if (err.code === 'ENOENT') return;
+        if (i >= 4 || !TRANSIENT.has(err.code)) throw err;
+        await sleep(30 * 2 ** i);
+      }
+    }
+  });
+  writeQueues.set(file, next);
+  next.catch(() => {}).finally(() => {
+    if (writeQueues.get(file) === next) writeQueues.delete(file);
+  });
+  return next;
+}
+
 /* ── Identificadores ─────────────────────────────────────────────────────────
    Un id viaja desde el renderer y termina siendo un nombre de archivo. Sin
    esta validación, un id con "../" escribe donde quiera. No la saques. */
@@ -289,7 +311,7 @@ function doc(name, fallback = null) {
     read: () => readJSON(file, fallback),
     write: (data) => writeJSON(file, data),
     writeSync: (data) => writeJSONSync(file, data),
-    remove: () => fsp.unlink(file).catch(() => {}),
+    remove: () => removeFile(file),
     /** Adónde se apartó si en esta corrida se lo encontró ilegible, o null. */
     get aside() { return asides.findLast((a) => a.file === file)?.dead || null; },
   };
@@ -326,7 +348,7 @@ function collection(name) {
       return item;
     },
 
-    remove: (id) => fsp.unlink(fileOf(id)).catch(() => {}),
+    remove: (id) => removeFile(fileOf(id)),
 
     /** Id incremental legible (n-0001), derivado de lo que ya hay en disco. */
     async nextId(prefix = 'n') {

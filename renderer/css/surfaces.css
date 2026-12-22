@@ -466,7 +466,7 @@
   text-align: center;
   animation: op-fade-in var(--op-t-4) var(--op-ease) both;   /* en su lugar: hasta oct 2026 subía 8 px */
 }
-.op-empty .op-icon { width: 34px; height: 34px; color: var(--op-text-4); stroke-width: 1; }
+.op-empty > .op-icon { width: 34px; height: 34px; color: var(--op-text-4); stroke-width: 1; }
 .op-empty__title { font-size: var(--op-fs-15); font-weight: var(--op-w-medium); color: var(--op-text-2); }
 .op-empty__text { font-size: var(--op-fs-12); color: var(--op-text-3); max-width: 320px; line-height: var(--op-lh-loose); }
 

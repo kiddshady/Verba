@@ -113,7 +113,10 @@ p, code, pre,
   outline-offset: 2px;
   transition: outline-color var(--op-t-1) var(--op-ease-soft);
 }
-:focus { outline: none; }
+/* Con el mouse el foco no se marca, y transparente es lo que hace que no
+   destelle: con outline: none el color computado volvía a ser el del texto, y
+   al irse el foco la transición arrancaba desde ahí. */
+:focus { outline: 1.5px solid transparent; outline-offset: 2px; }
 :focus-visible {
   outline: 1.5px solid var(--op-ring);
   outline-offset: 2px;

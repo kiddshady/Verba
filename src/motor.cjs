@@ -260,7 +260,13 @@ async function quitar(id) {
   if (!c) return false;
   if (M.corriendo === id) { M.corriendo = null; apagar(); }
   clases.delete(id);
-  await col.remove(id);
+  try { await col.remove(id); } catch (err) {
+    // No se pudo borrar: sigue en la lista, que es lo que hay en el disco.
+    if (c.estado === 'corriendo') c.estado = 'cola';
+    clases.set(id, c);
+    bombear();
+    throw err;
+  }
   emitir({ tipo: 'quitada', id });
   bombear();
   return true;

@@ -31,7 +31,7 @@
                anteriores es blanco hardcodeado y no hay forma de taparlo.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const { app, BrowserWindow, ipcMain, nativeTheme, Notification, screen, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, nativeTheme, Notification, screen, shell } = require('electron');
 const path = require('path');
 const ipc = require('./src/ipc.cjs');
 const store = require('./src/store.cjs');
@@ -313,6 +313,9 @@ else app.on('second-instance', mostrarVentana);
 
 app.whenReady().then(async () => {
   if (!unica) return;
+  // Sin el menú de fábrica: aunque no se ve, su Ctrl+R recarga la ventana y se
+  // lleva lo que esté a medio escribir. En dev queda, con las devtools.
+  if (app.isPackaged) Menu.setApplicationMenu(null);
   // Windows firma los avisos con este id: tiene que ser el appId del instalador.
   app.setAppUserModelId('com.umbrovex.verba');
   cerrarAlTray = (await store.loadSettings().catch(() => ({}))).cerrarAlTray !== false;

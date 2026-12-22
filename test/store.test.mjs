@@ -127,11 +127,14 @@ if (process.platform === 'win32') {
     ps.stdout.once('data', () => resolve(ps));
   });
   const exited = (ps) => new Promise((r) => (ps.exitCode !== null ? r() : ps.on('exit', r)));
-  let ps = await hold(200);
+  // Soltarlo «enseguida» se cuenta en intentos y no en milisegundos: con un
+  // bloqueo de 200 ms de verdad, la máquina lenta de GitHub no llegaba.
+  const real = fs.promises.readFile; let veces = 0;
+  fs.promises.readFile = async (...x) => { if (veces++ < 2) throw Object.assign(new Error('tomado'), { code: 'EBUSY' }); return real(...x); };
   const leido = await store.readJSON(tomado, null).catch((e) => e);
-  ok('si se suelta enseguida, el reintento lo lee', leido?.v === 1, leido?.code || JSON.stringify(leido));
-  await exited(ps);
-  ps = await hold(4000);
+  fs.promises.readFile = real;
+  ok('si se suelta enseguida, el reintento lo lee', leido?.v === 1 && veces === 3, leido?.code || JSON.stringify({ leido, veces }));
+  const ps = await hold(4000);
   const err = await store.readJSON(tomado, null).then((v) => v, (e) => e);
   ok('si sigue tomado, el error sube (no es "no hay nada")', ['EBUSY', 'EPERM', 'EACCES'].includes(err?.code), String(err?.code ?? JSON.stringify(err)));
   ps.kill();
@@ -161,6 +164,24 @@ ok('sin parche, el archivo no se toca', fs.statSync(store.SETTINGS_FILE).mtimeMs
 // Un guardado que falla no traba la fila: los que vienen siguen andando.
 await store.updateSettings(() => { throw new Error('a propósito'); }).catch(() => {});
 ok('una falla no traba a los que vienen', (await store.saveSettings({ densidad: 'amplia' })).densidad === 'amplia');
+
+console.log('\n11. Borrar: lo que no se pudo borrar se dice');
+{
+  const fsp = fs.promises; const real = fsp.unlink;
+  const col = store.collection('borrables');
+  await col.save({ id: 'uno' });
+  let veces = 0;
+  fsp.unlink = async (p) => { if (veces++ < 2) throw Object.assign(new Error('tomado'), { code: 'EBUSY' }); return real(p); };
+  await col.remove('uno');
+  ok('tomado un instante: reintenta y lo borra', (await col.get('uno')) === null && veces === 3, String(veces));
+  await col.save({ id: 'dos' });
+  fsp.unlink = async () => { throw Object.assign(new Error('tomado'), { code: 'EPERM' }); };
+  ok('si no se suelta, el error sube y el ítem sigue', await col.remove('dos').then(() => false, (e) => e.code === 'EPERM') && (await col.get('dos'))?.id === 'dos');
+  fsp.unlink = real;
+  ok('borrar lo que no existe no es un error', await col.remove('nunca-estuvo').then(() => true, () => false));
+  const g = col.save({ id: 'tres' }); const b = col.remove('tres'); await Promise.all([g, b]);
+  ok('un guardado que venía de antes no revive lo borrado', (await col.get('tres')) === null);
+}
 
 fs.rmSync(DIR, { recursive: true, force: true });
 console.log(`\n═══ ${pass} ok · ${fail} fallas ═══`);
