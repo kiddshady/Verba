@@ -1,7 +1,7 @@
 {
   "name": "verba",
   "productName": "Verba",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Transcripción de audios con Whisper en tu PC o con Scribe, y textos leídos en voz alta: cola, texto con tiempos, grupos con su vocabulario y exportación.",
   "main": "main.cjs",
   "author": "Kidd Shady · Umbrovex Systems <umbrovexsystems@gmail.com>",
