@@ -78,6 +78,15 @@ const DEFAULT_SETTINGS = {
   velocidad: 1,
   /** Cuántos segundos junta cada párrafo, en la lectura y en lo exportado. */
   parrafo: 55,
+  /** La voz local: el Python que tiene faster-qwen3-tts, el modelo y el audio
+      con la voz a imitar. La clave de ElevenLabs no va acá (src/llave.cjs). */
+  vozPython: '',
+  vozModelo: 'Qwen/Qwen3-TTS-12Hz-1.7B-Base',
+  vozMuestra: '',
+  /** Con qué se transcribe y con qué se lee: lo último que se usó. */
+  vozMotor: 'local',
+  elevenVoz: null,          // { id, nombre }
+  elevenModelo: 'eleven_multilingual_v2',
 };
 
 /** Migraciones: cada función lleva el archivo de la versión N a la N+1.

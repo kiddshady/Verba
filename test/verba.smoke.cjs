@@ -22,6 +22,9 @@ const RAIZ = path.join(__dirname, '..');
 const REAL = process.env.VERBA_HUMO_AUDIO || '';
 const iCap = process.argv.indexOf('--capturas');
 const CAPTURAS = iCap > 0 ? process.argv[iCap + 1] : null;
+// Sin un audio de verdad, los motores son los de mentira: el humo no toca la placa ni gasta créditos.
+process.env.VERBA_VOZ_MOTOR = path.join(__dirname, 'falsos', 'voz.py');
+if (!REAL) process.env.VERBA_MOTOR = path.join(__dirname, 'falsos', 'motor.py');
 
 const { app, BrowserWindow } = require('electron');
 
@@ -49,7 +52,7 @@ function sembrar() {
   fs.writeFileSync(AUDIO, wavMudo(180));
   const w = (f, o) => fs.writeFileSync(path.join(process.env.VERBA_DATA, f), JSON.stringify(o, null, 2));
   // un `vidrio` guardado de cuando existía el acrílico: tiene que ignorarse
-  w('settings.json', { schema: 1, vidrio: 'acrilico' });
+  w('settings.json', { schema: 1, vidrio: 'acrilico', vozPython: 'python', vozMuestra: AUDIO });
   w('vocabularios.json', { materias: { Medicinal: { terminos: 'reserpina, VMAT, MAO', correcciones: [{ de: 'reserfina', a: 'reserpina' }] }, Farmaco: { terminos: '', correcciones: [] }, Nosia: { terminos: '', correcciones: [] } } });
   w('clases/c-0001.json', {
     id: 'c-0001', nombre: 'Sistema adrenérgico', archivo: 'clase de prueba.wav', audio: AUDIO, materia: 'Medicinal',
@@ -66,9 +69,12 @@ const ok = (nombre, cond, detalle = '') => { cond ? pass++ : fail++; console.log
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
 app.whenReady().then(async () => {
+  const srv = await require('./falsos/eleven.cjs')();
+  process.env.VERBA_ELEVEN_URL = srv.url;
   sembrar();
   const ipc = require(path.join(RAIZ, 'src', 'ipc.cjs'));
   const motor = require(path.join(RAIZ, 'src', 'motor.cjs'));
+  const voz = require(path.join(RAIZ, 'src', 'voz.cjs'));
   ipc.register();
   const win = new BrowserWindow({
     width: 1280, height: 820, show: false, frame: false, backgroundColor: '#0a0a0a',
@@ -84,6 +90,7 @@ app.whenReady().then(async () => {
     for (const t of ['pointerdown', 'pointerup', 'click']) el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })); return true;`);
 
   await motor.init((ev) => { if (!win.isDestroyed()) win.webContents.send('verba:ev', ev); });
+  await voz.init((ev) => { if (!win.isDestroyed()) win.webContents.send('verba:ev', ev); });
   // Si un paso revienta, el humo igual termina y dice dónde: nunca queda colgado.
   const fin = setTimeout(() => { console.log('\nFALLA el humo no terminó en 6 minutos'); app.exit(1); }, 360000);
   try {
@@ -207,6 +214,86 @@ app.whenReady().then(async () => {
   ok('y apagarlo queda guardado', await hasta(`!document.querySelector('#view #set-tray').classList.contains('is-on')`) && await (async () => { await espera(300); return JSON.parse(fs.readFileSync(path.join(process.env.VERBA_DATA, 'settings.json'), 'utf8')).cerrarAlTray === false; })());
   await foto('5-ajustes');
 
+  console.log('\n8-bis. La clave de ElevenLabs');
+  const claveEnDisco = () => { try { return fs.readFileSync(path.join(process.env.VERBA_DATA, 'llave-elevenlabs.json'), 'utf8'); } catch { return ''; } };
+  const ponerClave = async (k) => { await js(`document.querySelector('#view #el-clave').value = ${JSON.stringify(k)}`); await tocar('#view #el-guardar'); };
+  await ponerClave('mala');
+  ok('una clave mala se rechaza y no se guarda', await hasta(`document.querySelector('#op-layer .op-toasts')?.textContent.includes('no reconoce esa clave')`) && !claveEnDisco());
+  // ese rechazo lo provocamos nosotros: no cuenta como error de la consola
+  for (let i = errores.length - 1; i >= 0; i--) if (errores[i].includes('no reconoce esa clave')) errores.splice(i, 1);
+  await ponerClave('sk_prueba_wxyz');
+  ok('una buena queda cargada y muestra solo el final', await hasta(`document.querySelector('#view #el-caja')?.textContent.includes('Termina en wxyz')`) && await js(`return !document.documentElement.innerHTML.includes('sk_prueba')`));
+  ok('en el disco va cifrada', claveEnDisco().includes('cifrada') && !claveEnDisco().includes('sk_prueba') && !claveEnDisco().includes(Buffer.from('sk_prueba').toString('base64')));
+  await js(`document.querySelector('#view #el-caja').scrollIntoView({ block: 'center' })`);
+  await foto('5b-ajustes-voz');
+
+  console.log('\n8-ter. Leer en voz alta');
+  await tocar('.op-navitem[data-view="voz"]');
+  ok('la vista Voz abre vacía y sin texto no deja leer', await hasta(`document.querySelector('#view #voz-leer')?.disabled && document.querySelector('#view #voz-vacia')?.textContent.includes('Todavía no hay lecturas')`));
+  const escribir = (t) => js(`const c = document.querySelector('#view #voz-texto'); c.value = ${JSON.stringify(t)}; c.dispatchEvent(new Event('input', { bubbles: true }))`);
+  await escribir('La reserpina.\n\nBaja la presión. Suena raro.');
+  await foto('7-voz');
+  await tocar('#view #voz-leer');
+  ok('la lectura termina y queda en la lista', await hasta(`document.querySelector('#view [data-lectura]')`, 12000), await js(`return document.querySelector('#view #voz-filas')?.textContent`));
+  ok('y el campo queda limpio', await js(`return document.querySelector('#view #voz-texto').value === ''`));
+  await tocar('#view [data-lectura]');
+  ok('se abre con sus párrafos y el reproductor', await hasta(`document.querySelectorAll('#view #texto .vb-par').length === 2 && document.querySelector('.op-app').classList.contains('con-composer') && !document.querySelector('.op-app').classList.contains('con-panel')`));
+  ok('el audio carga', await hasta(`document.getElementById('pl-audio').readyState >= 1 && document.getElementById('pl-audio').duration > 1.4`));
+  ok('el tramo dudoso, avisado', await js(`return document.querySelectorAll('#view .vb-nota').length === 1`));
+  await foto('8-lectura');
+  await tocar('.op-navitem[data-view="voz"]');
+  await hasta(`document.querySelector('#view #voz-motor')`);
+  await escribir('Hola. '.repeat(200));
+  await tocar('#view #voz-motor [data-value="eleven"]');
+  ok('con ElevenLabs pide elegir una voz', await hasta(`document.querySelector('#view #voz-cuenta')?.textContent === 'Elegí una voz.'`), await js(`return document.querySelector('#view #voz-cuenta')?.textContent`));
+  await tocar('#view #voz-voz');
+  await hasta(`document.querySelectorAll('#op-layer .op-menuitem').length === 2`);
+  await tocar('#op-layer .op-menuitem');
+  ok('elegida la voz, dice cuánto va a costar', await hasta(`document.querySelector('#view #voz-cuenta')?.textContent.includes('unos US$ 0,10')`), await js(`return document.querySelector('#view #voz-cuenta')?.textContent`));
+  await foto('7b-voz-eleven');
+  ok('hasta acá no se mandó ningún texto', !srv.pedidos.some((p) => p.url.includes('text-to-speech')));
+
+  console.log('\n8-quater. Scribe, desde el diálogo');
+  // el diálogo de Windows no se puede tocar desde acá: contesta el archivo de prueba
+  const { dialog } = require('electron'), abrirDeVerdad = dialog.showOpenDialog;
+  dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [AUDIO] });
+  await tocar('#btn-agregar');
+  await hasta(`document.querySelector('#op-layer #ag-terminos')`);
+  dialog.showOpenDialog = abrirDeVerdad;
+  ok('al agregar, arranca siempre en esta PC', await js(`return document.querySelector('#op-layer .vb-motor .is-active')?.dataset.value === 'local'`));
+  await tocar('#op-layer .vb-motor [data-value="scribe"]');
+  ok('con Scribe dice el costo de ese audio', await hasta(`/se sube a ElevenLabs.*US\\$ 0,01 por /.test(document.querySelector('#op-layer [data-que]')?.textContent)`), await js(`return document.querySelector('#op-layer [data-que]')?.textContent`));
+  await foto('9a-agregar');
+  await tocar('#op-layer .op-modal .op-btn:not(.op-btn--primary)');
+  ok('cancelar no pone nada en la cola', await hasta(`!document.querySelector('#op-layer .op-modal')`) && !srv.pedidos.some((p) => p.url.includes('speech-to-text')));
+  await tocar('#nav-biblioteca');
+  await hasta(`document.querySelector('#view #bib-filas .vb-fila')`);
+  await tocar('#view #bib-filas .vb-fila');
+  await hasta(`document.querySelector('#panel #pn-tabs')`);
+  await tocar('#panel #pn-tabs [data-value="term"]');
+  ok('los términos entran en el panel', await hasta(`document.querySelector('#panel #pn-terminos')`));
+  await espera(300);
+  await tocar('#panel [data-action="rehacer"]');
+  await hasta(`document.querySelector('#op-layer .vb-motor')`);
+  await tocar('#op-layer .vb-motor [data-value="scribe"]');
+  ok('elegir Scribe dice que se sube y cuánto sale', await hasta(`/se sube a ElevenLabs.*por 3 min/.test(document.querySelector('#op-layer [data-que]')?.textContent)`), await js(`return document.querySelector('#op-layer [data-que]')?.textContent`));
+  await tocar('#op-layer [data-separar]');
+  await foto('9-scribe');
+  await tocar('#op-layer .op-modal .op-btn--primary');
+  await hasta(`document.getElementById('n-cola').textContent.trim() === '' && document.querySelector('#view #cola-filas')`);
+  await espera(500);
+  await tocar('#nav-biblioteca');
+  await hasta(`document.querySelector('#view #bib-filas .vb-fila')`);
+  await tocar('#view #bib-filas .vb-fila');
+  ok('la lectura nueva separa quién habla', await hasta(`[...document.querySelectorAll('#view .vb-voz')].map((b) => b.textContent).join(',') === 'Voz 1,Voz 2'`), await js(`return document.querySelector('#view #texto')?.textContent.slice(0, 200)`));
+  ok('y el «Muchas gracias» dicho de verdad se queda', await js(`return !document.querySelector('#view .vb-inv')`));
+  await tocar('#view .vb-voz');
+  await hasta(`document.querySelector('#op-layer .op-modal input')`);
+  await js(`document.querySelector('#op-layer .op-modal input').value = 'Marta'`);
+  await tocar('#op-layer .op-modal .op-btn--primary');
+  ok('a una voz se le pone nombre', await hasta(`document.querySelector('#view .vb-voz')?.textContent === 'Marta'`));
+  await foto('9b-hablantes');
+
   if (REAL) {
     console.log('\n9. Whisper de verdad');
     await tocar('.op-navitem[data-view="cola"]');
@@ -230,6 +317,8 @@ app.whenReady().then(async () => {
   ok('sin errores ni avisos', errores.length === 0, errores.slice(0, 5).join(' | '));
 
   motor.apagar();
+  voz.apagar();
+  srv.cerrar();
   win.destroy();
   try { fs.rmSync(DIR, { recursive: true, force: true }); } catch { /* algo quedó tomado: es una carpeta temporal */ }
   console.log(`\n═══ ${pass} ok · ${fail} fallas ═══`);

@@ -2,7 +2,8 @@
 <html lang="es">
 <meta charset="utf-8">
 <!-- CSP estricta: sin conexiones externas, sin eval. Lo único de afuera de la
-     app que se carga es el audio que se transcribió, desde el disco (media-src). -->
+     app que se carga es el audio que se transcribió o se leyó, desde el disco
+     (media-src). Lo de ElevenLabs lo pide el proceso principal. -->
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' file:;">
 <title>Verba</title>
@@ -88,6 +89,9 @@
           </button>
           <button class="op-navitem" data-view="biblioteca" id="nav-biblioteca">
             <i data-icon="inbox"></i> Biblioteca <span class="op-navitem__count" id="n-biblioteca"></span>
+          </button>
+          <button class="op-navitem" data-view="voz">
+            <i data-icon="voz"></i> Voz <span class="op-navitem__count" id="n-voz"></span>
           </button>
         </div>
 

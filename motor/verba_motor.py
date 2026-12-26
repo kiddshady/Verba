@@ -13,14 +13,34 @@ Habla JSON por líneas: lee pedidos por stdin y escribe eventos por stdout.
           {"ev": "hecho", "id", "dur", "tardo", "modelo", "dispositivo", "segs"}
           {"ev": "error", "id", "msg"}
 
-Cada segmento lleva s, e (segundos), t (texto) y las tres medidas con las que
-se juzga la calidad: lp (avg_logprob), ns (no_speech_prob) y cr (compression_ratio).
+Cada segmento lleva s, e (segundos), t (texto) y las medidas con las que se
+juzga la calidad: lp (avg_logprob), ns (no_speech_prob), cr (compression_ratio)
+y vz: cuántos dB sube el audio de ese tramo sobre el piso de la grabación. Donde
+habla alguien pasa de 15; en un silencio, o en un ruido parejo, queda en 1 o 2.
+Es lo que delata lo que Whisper inventa: con los modelos turbo, ns da siempre 0.
 """
+import inspect
 import json
 import sys
 import time
 
 PICOS = 2400
+
+
+def pista(terminos):
+    """Los términos como los lee Whisper. La lista pelada, repetida en cada
+    ventana, le contagia su falta de puntos: escrita como una oración, no."""
+    t = " ".join(str(terminos or "").replace("\n", ", ").split()).strip(" .,;")
+    return f"Glosario: {t}." if t else None
+
+
+def niveles(np, audio):
+    """El volumen en dB de cada 25 ms, con un piso de -60."""
+    n = len(audio) // 400
+    if not n:
+        return np.zeros(1)
+    rms = np.sqrt((audio[: n * 400].reshape(n, 400).astype(np.float64) ** 2).mean(axis=1))
+    return np.maximum(20 * np.log10(np.maximum(rms, 1e-9)), -60)
 
 
 def decir(obj):
@@ -101,18 +121,32 @@ def main():
             if cuda:
                 torch.cuda.empty_cache()
             modelos[clave] = whisper.load_model(nombre, device=dispositivo)
+        # Sin carry_initial_prompt, los términos solo valen para los primeros 30 s.
+        prompt = pista(op.get("prompt"))
+        extra = {}
+        if prompt and "carry_initial_prompt" in inspect.signature(wt.transcribe).parameters:
+            extra["carry_initial_prompt"] = True
         r = modelos[clave].transcribe(
             audio,
             language=op.get("idioma") or None,
             fp16=dispositivo == "cuda",
             condition_on_previous_text=False,
-            initial_prompt=op.get("prompt") or None,
+            initial_prompt=prompt,
             verbose=False,
+            **extra,
         )
+        db = niveles(np, audio)
+        piso = float(np.percentile(db, 10))
+
+        def sobre_el_piso(s):
+            i = min(len(db) - 1, max(0, int(float(s["start"]) * 40)))
+            tramo = db[i: max(i + 1, int(float(s["end"]) * 40) + 1)]
+            return round(float(np.percentile(tramo, 90)) - piso, 1)
+
         segs = [{
             "s": round(float(s["start"]), 2), "e": round(float(s["end"]), 2), "t": s["text"].strip(),
             "lp": round(float(s["avg_logprob"]), 3), "ns": round(float(s["no_speech_prob"]), 3),
-            "cr": round(float(s["compression_ratio"]), 2),
+            "cr": round(float(s["compression_ratio"]), 2), "vz": sobre_el_piso(s),
         } for s in r["segments"] if s["text"].strip()]
         decir({"ev": "hecho", "id": op["id"], "dur": dur, "tardo": time.time() - t0,
                "modelo": nombre, "dispositivo": dispositivo, "idioma": r.get("language"), "segs": segs})

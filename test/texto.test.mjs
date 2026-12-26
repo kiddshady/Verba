@@ -28,6 +28,27 @@ caso('calidad: confianza por tiempo, bucles e inventos', () => {
   assert.deepEqual(T.calidad([]), { alta: 0, bucles: 0, inventos: 0 });
 });
 
+caso('lo que decide si es un invento es el audio, no la frase', () => {
+  assert.equal(T.esInvento(seg(0, 1, 'Muchas gracias.', -0.1, { vz: 41 })), false);
+  assert.equal(T.esInvento(seg(0, 1, 'Muchas gracias.', -0.2, { vz: 15.5 })), false);
+  assert.equal(T.esInvento(seg(0, 1, 'Gracias.', -0.2, { vz: 0.8 })), true);
+  assert.equal(T.esInvento(seg(0, 20, 'Glosario, guanetidina, reserpina.', -0.5, { vz: 1.5 })), true);
+  assert.equal(T.esInvento(seg(0, 5, 'Una oración dicha bajito.', -0.5, { vz: 5 })), false);
+});
+
+caso('las palabras de Scribe: oraciones, pausas y quién habla', () => {
+  const w = (text, start, end, speaker_id = null, logprob = -0.1) => ({ text, type: 'word', start, end, speaker_id, logprob });
+  const una = T.segmentosDe([w('El', 0, 0.2), { text: ' ', type: 'spacing' }, w('Dr.', 0.2, 0.4), { text: ' ', type: 'spacing' }, w('midió.', 0.5, 1), w('Después', 1.1, 1.5), w('siguió', 4, 4.5)]);
+  assert.deepEqual(una.map((g) => [g.s, g.e, g.t]), [[0, 1, 'El Dr. midió.'], [1.1, 1.5, 'Después'], [4, 4.5, 'siguió']]);
+  assert.equal('h' in una[0], false);
+  const dos = T.segmentosDe([w('Hola', 0, 1, 'x'), w('Muchas gracias.', 1.1, 2, 'y')]);
+  assert.deepEqual(dos.map((g) => g.h), [0, 1]);
+  const c = { nombre: 'x', archivo: 'x', motor: 'scribe', dur: 2, segs: dos, voces: { 1: 'Marta' } };
+  assert.match(T.aMarkdown(c, []), /\*\*\[0:01\]\*\* \*\*Marta:\*\* Muchas gracias\./);
+  assert.match(T.aSrt(c, []), /Voz 1: Hola[\s\S]*Marta: Muchas gracias\./);
+  assert.deepEqual(T.segmentosDe([]), []);
+});
+
 caso('un «gracias» adentro de una oración no es invento', () => {
   assert.equal(T.esInvento(seg(0, 1, 'Gracias.')), true);
   assert.equal(T.esInvento(seg(0, 1, '¡Gracias!')), true);
@@ -102,6 +123,20 @@ caso('texto corrido, con tiempos y SRT', () => {
   assert.match(srt, /^1\n00:00:00,000 --> 00:00:20,000\nLa reserpina bloquea el VMAT\.\n\n2\n/);
   assert.equal(srt.includes('Gracias'), false);
   assert.equal((srt.match(/-->/g) || []).length, 3);
+});
+
+const { paraLeer, tramos, parrafos: leidos } = createRequire(import.meta.url)('../src/lectura.cjs');
+caso('leer en voz alta: sin marcas de Markdown ni minutos', () => {
+  const t = paraLeer('---\ntitulo: x\n---\n# Uno\n\n**[0:58]** Con **negrita** y [un link](http://a.b/c).\n\n| a | b |\n|---|---|\n| c | d |\n\n- item\n');
+  assert.equal(t, 'Uno\n\nCon negrita y un link.\n\na, b\n\nc, d\n\nitem');
+});
+caso('leer en voz alta: los tramos no pierden ni una palabra y respetan el máximo', () => {
+  const texto = `El Dr. Zarelli midió 0.5 mg. ¿Y ahora? ${'palabra larga, '.repeat(60)}fin.\n***\nOtro.`;
+  const l = tramos(texto, { max: 200 });
+  assert.ok(l.every((x) => x.t.length <= 200));
+  assert.equal(l.map((x) => x.t).join(' '), texto.replace('\n***\n', ' '));
+  assert.equal(l.at(-1).p, 1);
+  assert.deepEqual(leidos([{ p: 0, t: 'a', s: 0, e: 1 }, { p: 0, t: 'b', s: 1, e: 2, raro: true }, { p: 1, t: 'c', s: 2, e: 3 }]).map((p) => [p.t, p.e, p.baja]), [[0, 2, true], [2, 3, false]]);
 });
 
 console.log(`texto: ${n} casos, todos pasan`);

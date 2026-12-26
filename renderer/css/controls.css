@@ -194,7 +194,8 @@
 .op-textarea:focus-visible { outline: none; }
 .op-input.is-invalid,
 .op-textarea.is-invalid { box-shadow: inset 0 0 0 1px var(--op-danger-ring); }
-.op-textarea { min-height: 88px; resize: vertical; line-height: var(--op-lh); }
+/* Crece con lo que se escribe: la manija de Chromium para estirarlo no va. */
+.op-textarea { min-height: 88px; max-height: 320px; field-sizing: content; resize: none; line-height: var(--op-lh); }
 .op-input--mono, .op-textarea--mono { font-family: var(--op-mono); font-size: 12px; }
 
 /* Campo con ícono adelante (búsqueda). */

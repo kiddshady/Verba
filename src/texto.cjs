@@ -2,13 +2,14 @@
 
 /* ═══════════════════════════════════════════════════════════════════════════
    Verba — el texto
-   Todo lo que se hace con los segmentos de Whisper, sin tocar el disco ni
+   Todo lo que se hace con los segmentos de una transcripción, sin tocar el disco ni
    Electron: medir la calidad, armar párrafos, aplicar las correcciones del
    vocabulario y escribir cada formato de salida. Es puro a propósito: lo usan
    el proceso principal y los tests con node pelado.
 
-   Un segmento es { s, e, t, lp, ns, cr }: principio y fin en segundos, el
-   texto, y avg_logprob, no_speech_prob y compression_ratio.
+   Un segmento es { s, e, t, lp, ns, cr, vz, h }: principio y fin en segundos,
+   el texto, avg_logprob, no_speech_prob y compression_ratio, cuánto sube el
+   audio sobre el piso (vz, en dB) y quién habla (h: 0, 1, 2… si se separó).
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const LP_ALTA = -0.3;     // por encima, Whisper estaba seguro
@@ -17,11 +18,23 @@ const CR_BUCLE = 2.4;     // compresión por encima: se quedó repitiendo
 const VENTANA = 55;       // segundos por párrafo, si no se pide otra cosa
 const TOPE = 1.55;        // y no más que esto, por la ventana, aunque no haya un punto
 
-/* Lo que Whisper escribe cuando no hay voz: un segmento entero que es solo
-   esto. Dentro de una oración no cuenta. */
-const INVENTO = /^(¡?(muchas )?gracias\.?!?|¡?gracias por (ver|mirar|escuchar).*|subt[ií]tulos? (por|realizados|creados).*|.*amara\.org.*|¡?suscr[ií]b(ete|anse).*)$/i;
+/* Lo que Whisper escribe cuando no hay voz. La frase sola no alcanza para
+   saberlo («Muchas gracias.» es como termina media clase), así que decide el
+   audio: `vz` dice cuánto sube ese tramo sobre el piso de la grabación. Medido:
+   con voz, de 15 dB para arriba; en silencio o ruido parejo, menos de 2. Una
+   transcripción de antes de la 0.4 no trae `vz`: ahí queda solo la frase. */
+const FRASE_HECHA = /^(¡?(muchas )?gracias\.?!?|¡?gracias por (ver|mirar|escuchar).*|¡?suscr[ií]b(ete|anse).*)$/i;
+const CREDITOS = /^(subt[ií]tulos? (por|realizados|creados).*|.*amara\.org.*)$/i;   // esto no lo dice nadie
+const VZ_NADA = 3;        // por debajo no hay nadie hablando, diga lo que diga el texto
+const VZ_FRASE = 8;       // y si encima es una frase hecha, se le pide más
+const VZ_DICHO = 99;      // Scribe no rellena los silencios: lo que escribe, alguien lo dijo
 
-const esInvento = (seg) => INVENTO.test(String(seg.t || '').trim());
+function esInvento(seg) {
+  const t = String(seg.t || '').trim();
+  if (CREDITOS.test(t)) return true;
+  if (typeof seg.vz !== 'number') return FRASE_HECHA.test(t);
+  return seg.vz < (FRASE_HECHA.test(t) ? VZ_FRASE : VZ_NADA);
+}
 
 function calidad(segs = []) {
   let total = 0, alta = 0, bucles = 0, inventos = 0;
@@ -119,7 +132,9 @@ function parrafos(segs = [], correcciones = [], { ventana } = {}) {
   for (const g of segs) {
     const texto = String(g.t || '').trim();
     if (!texto) continue;
-    if (!p) p = { t: g.s, e: g.e, partes: [], suma: 0, peso: 0 };
+    // cuando cambia quien habla, cambia el párrafo
+    if (p && (p.h ?? null) !== (g.h ?? null)) cerrar();
+    if (!p) p = { t: g.s, e: g.e, partes: [], suma: 0, peso: 0, ...(g.h != null && { h: g.h }) };
     if (p.partes.length) p.partes.push({ t: ' ' });
     if (esInvento(g)) {
       p.partes.push({ t: texto, inv: true });
@@ -146,6 +161,50 @@ function parrafos(segs = [], correcciones = [], { ventana } = {}) {
 /** El texto de un párrafo para exportar: corregido y sin los inventos. */
 const textoDe = (p) => plano(p.partes.filter((x) => !x.inv)).replace(/\s+/g, ' ').trim();
 
+/** Cómo se llama quien habla: el nombre que se le puso, o «Voz 1». */
+const nombreVoz = (clase, h) => String(clase.voces?.[h] || '').trim() || `Voz ${h + 1}`;
+const quien = (clase) => (clase.motor === 'scribe' ? 'Scribe' : 'Whisper');
+
+/* ── Las palabras de Scribe ──────────────────────────────────────────────────
+   Scribe devuelve palabra por palabra; acá se juntan en segmentos como los de
+   Whisper: una oración, o menos si cambia quien habla, hay una pausa larga o la
+   oración no termina nunca. La confianza es el promedio de sus palabras. */
+
+const ABREVIADA = /^(dr|dra|sr|sra|srta|prof|lic|ing|farm|etc|ej|pág|art|vs)\.$/i;
+
+function segmentosDe(palabras = []) {
+  const out = [], voces = new Map();
+  let g = null;
+  const cerrar = () => {
+    if (g && g.t.trim()) {
+      const { suma, n, ...seg } = g;
+      out.push({ ...seg, t: g.t.replace(/\s+/g, ' ').trim(), s: +g.s.toFixed(2), e: +g.e.toFixed(2), lp: +(suma / n).toFixed(3), ns: 0, cr: 1, vz: VZ_DICHO });
+    }
+    g = null;
+  };
+  let ultimo = 0;
+  for (const w of palabras) {
+    const t = String(w?.text ?? '');
+    if (w?.type === 'audio_event' || !t) continue;
+    if (w.type === 'spacing') { if (g) g.t += ' '; continue; }
+    const s = Number.isFinite(w.start) ? w.start : ultimo;
+    const e = Number.isFinite(w.end) ? w.end : s;
+    const quienes = w.speaker_id ?? null;
+    if (quienes !== null && !voces.has(quienes)) voces.set(quienes, voces.size);
+    const h = quienes === null ? null : voces.get(quienes);
+    if (g && (g.h !== h || s - g.e > 1.5 || e - g.s > 20)) cerrar();
+    if (!g) g = { s, e, t: '', h, suma: 0, n: 0 };
+    g.t += t; g.e = e; g.n++;
+    g.suma += Number.isFinite(w.logprob) ? w.logprob : 0;
+    ultimo = e;
+    if (/[.?!…]["»)]?$/.test(t) && !ABREVIADA.test(t)) cerrar();
+  }
+  cerrar();
+  // una sola voz: decir «Voz 1» en cada párrafo no agrega nada
+  if (voces.size < 2) for (const seg of out) delete seg.h;
+  return out;
+}
+
 /* ── Salidas ─────────────────────────────────────────────────────────────── */
 
 function aMarkdown(clase, correcciones = [], opciones = {}) {
@@ -162,10 +221,10 @@ function aMarkdown(clase, correcciones = [], opciones = {}) {
   l.push('', '## Transcripción', '');
   for (const p of ps) {
     const t = textoDe(p);
-    if (t) l.push(`**[${reloj(p.t)}]** ${t}`, '');
+    if (t) l.push(`**[${reloj(p.t)}]**${p.h != null ? ` **${nombreVoz(clase, p.h)}:**` : ''} ${t}`, '');
   }
   if (usos.length) {
-    l.push('## Correcciones aplicadas', '', '| Whisper escribió | Corregido a | Dónde |', '|---|---|---|');
+    l.push('## Correcciones aplicadas', '', `| ${quien(clase)} escribió | Corregido a | Dónde |`, '|---|---|---|');
     for (const u of usos) l.push(`| ${u.de} | ${u.a} | ${u.en.map(reloj).join(', ')} |`);
     l.push('');
   }
@@ -180,19 +239,21 @@ function aMarkdown(clase, correcciones = [], opciones = {}) {
   return l.join('\n');
 }
 
-function aTexto(clase, correcciones = [], { tiempos = false, ventana } = {}) {
+function aTexto(clase, correcciones = [], { tiempos = false, ventana, voces = true } = {}) {
   const { parrafos: ps } = parrafos(clase.segs, correcciones, { ventana });
   return ps.map((p) => ({ p, t: textoDe(p) })).filter((x) => x.t)
-    .map(({ p, t }) => (tiempos ? `[${reloj(p.t)}] ${t}` : t)).join('\n\n') + '\n';
+    .map(({ p, t }) => `${tiempos ? `[${reloj(p.t)}] ` : ''}${voces && p.h != null ? `${nombreVoz(clase, p.h)}: ` : ''}${t}`).join('\n\n') + '\n';
 }
 
 function aSrt(clase, correcciones = []) {
   const corrector = armarCorrector(correcciones);
-  let n = 0;
+  let n = 0, habla = null;
   const l = [];
   for (const g of clase.segs || []) {
     if (esInvento(g) || !String(g.t || '').trim()) continue;
-    l.push(String(++n), `${relojSrt(g.s)} --> ${relojSrt(g.e)}`, plano(corregir(g.t.trim(), corrector)), '');
+    l.push(String(++n), `${relojSrt(g.s)} --> ${relojSrt(g.e)}`,
+      `${g.h != null && g.h !== habla ? `${nombreVoz(clase, g.h)}: ` : ''}${plano(corregir(g.t.trim(), corrector))}`, '');
+    habla = g.h ?? null;
   }
   return l.join('\n');
 }
@@ -205,6 +266,6 @@ const FORMATOS = {
 };
 
 module.exports = {
-  LP_ALTA, LP_BAJA, CR_BUCLE, esInvento, calidad, reloj, lapso, relojSrt,
+  LP_ALTA, LP_BAJA, CR_BUCLE, esInvento, segmentosDe, nombreVoz, calidad, reloj, lapso, relojSrt,
   armarCorrector, corregir, parrafos, textoDe, aMarkdown, aTexto, aSrt, FORMATOS,
 };

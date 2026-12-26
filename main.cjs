@@ -37,6 +37,7 @@ const ipc = require('./src/ipc.cjs');
 const store = require('./src/store.cjs');
 const { keepAlive } = require('./src/recover.cjs');
 const motor = require('./src/motor.cjs');
+const voz = require('./src/voz.cjs');
 const actualizador = require('./src/actualizador.cjs');
 const bandeja = require('./src/bandeja.cjs');
 
@@ -170,7 +171,9 @@ function createWindow(state) {
     paintWhenInitiallyHidden: true,
     backgroundColor: acrilico ? CLEAR : BG,
     ...(acrilico && { backgroundMaterial: 'acrylic' }),
-    icon: path.join(__dirname, 'build', 'icon.png'),
+    // En Windows, el mismo .ico del ejecutable: con el PNG, la barra de tareas
+    // achica el grande y se ve distinto según esté anclada o no.
+    icon: path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -272,6 +275,24 @@ function mostrarVentana() {
   win.focus();
 }
 
+/** Un aviso de Windows, solo si la ventana está escondida: adentro lo dice un toast. */
+function avisarAfuera(title, body) {
+  if ((win && !win.isDestroyed() && win.isVisible()) || !Notification.isSupported()) return;
+  const n = new Notification({ title, body, silent: true });
+  n.on('click', mostrarVentana);
+  n.show();
+}
+
+let leyendo = null;    // el id de la lectura en curso
+function alContarLaVoz(ev) {
+  if (ev.tipo === 'voz' && ev.estado.corriendo) leyendo = ev.estado.corriendo;
+  if (ev.tipo !== 'lectura' || ev.lectura.id !== leyendo) return;
+  if (ev.lectura.estado === 'lista') avisarAfuera('Lectura lista', ev.lectura.nombre);
+  else if (ev.lectura.estado === 'error') avisarAfuera('No se pudo leer en voz alta', ev.lectura.nombre);
+  else return;
+  leyendo = null;
+}
+
 /* Lo que cuenta la cola, visto desde afuera de la ventana: el rótulo del ícono
    de la bandeja y, si la ventana está escondida, un aviso de Windows cuando un
    audio termina (adentro lo dice un toast, pero ahí no hay quien lo vea). */
@@ -289,17 +310,9 @@ function alContarLaCola(ev) {
     return;
   }
   if (ev.tipo === 'clase' && corriendo?.id === ev.clase.id && (ev.clase.estado === 'lista' || ev.clase.estado === 'error')) {
-    const escondida = !win || win.isDestroyed() || !win.isVisible();
-    if (escondida && Notification.isSupported()) {
-      const quedan = motor.lista().filter((c) => c.estado === 'cola').length;
-      const n = new Notification({
-        title: ev.clase.estado === 'lista' ? 'Transcripción lista' : 'No se pudo transcribir',
-        body: `${ev.clase.nombre}${quedan ? ` · ${quedan === 1 ? 'queda 1' : `quedan ${quedan}`} en la cola` : ''}`,
-        silent: true,
-      });
-      n.on('click', mostrarVentana);
-      n.show();
-    }
+    const quedan = motor.lista().filter((c) => c.estado === 'cola').length;
+    avisarAfuera(ev.clase.estado === 'lista' ? 'Transcripción lista' : 'No se pudo transcribir',
+      `${ev.clase.nombre}${quedan ? ` · ${quedan === 1 ? 'queda 1' : `quedan ${quedan}`} en la cola` : ''}`);
   }
 }
 
@@ -331,6 +344,10 @@ app.whenReady().then(async () => {
     if (win && !win.isDestroyed()) win.webContents.send('verba:ev', ev);
     alContarLaCola(ev);
   }).catch((err) => console.error('[motor] no arrancó:', err));
+  voz.init((ev) => {
+    if (win && !win.isDestroyed()) win.webContents.send('verba:ev', ev);
+    alContarLaVoz(ev);
+  }).catch((err) => console.error('[voz] no arrancó:', err));
   /* Actualizaciones: busca un rato después de abrir y cada cuatro horas. Una
      versión nueva se baja sola y entra al cerrar la app (src/actualizador.cjs). */
   actualizador.iniciar(() => win, { autoDescargar: true });
@@ -349,7 +366,7 @@ app.on('before-quit', () => { saliendo = true; });
 app.on('session-end', () => { saliendo = true; });
 
 // El motor es un proceso aparte: si la app se va, se va con ella.
-app.on('will-quit', () => { motor.apagar(); bandeja.destruir(); });
+app.on('will-quit', () => { motor.apagar(); voz.apagar(); bandeja.destruir(); });
 
 app.on('activate', async () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow(await loadWindowState());

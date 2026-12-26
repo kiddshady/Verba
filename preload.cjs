@@ -60,11 +60,13 @@ contextBridge.exposeInMainWorld('opal', {
     expandir: (rutas) => call('verba:expandir', rutas),
     agregar: (rutas, opciones) => call('verba:agregar', rutas, opciones),
     quitar: (id) => call('verba:quitar', id),
-    reintentar: (id, terminos) => call('verba:reintentar', id, terminos),
+    reintentar: (id, cambios) => call('verba:reintentar', id, cambios),
+    cancelar: (id) => call('verba:cancelar', id),
+    duraciones: (rutas) => call('verba:duraciones', rutas),
     editar: (id, cambios) => call('verba:editar', id, cambios),
     abrir: (id) => call('verba:abrir', id),
     exportar: (id, formato, pisar) => call('verba:exportar', id, formato, pisar),
-    texto: (id) => call('verba:texto', id),
+    texto: (id, opciones) => call('verba:texto', id, opciones),
     vocab: () => call('verba:vocab'),
     guardarGrupo: (nombre, datos) => call('verba:grupo-guardar', nombre, datos),
     quitarGrupo: (nombre) => call('verba:grupo-quitar', nombre),
@@ -72,12 +74,36 @@ contextBridge.exposeInMainWorld('opal', {
     mostrar: (ruta) => call('verba:mostrar', ruta),
     /** La ruta en disco de un archivo soltado sobre la ventana. */
     rutaDe: (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } },
-    /** Lo que cuenta la cola: { tipo: 'clase'|'quitada'|'progreso'|'motor', … }. */
+    /** Lo que cuentan las dos colas: { tipo: 'clase'|'quitada'|'progreso'|'motor'|'lectura'|'lectura-quitada'|'voz', … }. */
     onEvento: (cb) => {
       const handler = (_e, ev) => cb(ev);
       ipcRenderer.on('verba:ev', handler);
       return () => ipcRenderer.off('verba:ev', handler);
     },
+  },
+
+  /** Leer en voz alta (src/voz.cjs). */
+  voz: {
+    lista: () => call('voz:lista'),
+    estado: () => call('voz:estado'),
+    modelos: () => call('voz:modelos'),
+    crear: (datos) => call('voz:crear', datos),
+    quitar: (id) => call('voz:quitar', id),
+    reintentar: (id) => call('voz:reintentar', id),
+    renombrar: (id, nombre) => call('voz:renombrar', id, nombre),
+    abrir: (id) => call('voz:abrir', id),
+    guardarComo: (id) => call('voz:guardar-como', id),
+    abrirTexto: () => call('voz:abrir-texto'),
+    elegir: (que) => call('voz:elegir', que),
+  },
+
+  /** ElevenLabs: la clave se guarda cifrada y desde acá no se puede leer. */
+  eleven: {
+    estado: () => call('eleven:estado'),
+    poner: (clave) => call('eleven:poner', clave),
+    quitar: () => call('eleven:quitar'),
+    precios: () => call('eleven:precios'),
+    catalogo: () => call('eleven:catalogo'),
   },
 
   /** Las actualizaciones (src/actualizador.cjs): buscar, bajar e instalar. */
